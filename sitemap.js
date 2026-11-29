@@ -5,6 +5,11 @@ const router = express.Router();
 
 const SITE = process.env.SITE_URL || "https://zeloev.com";
 
+const GUIDES = [
+  { slug: "bev-vs-phev", updated: "2026-11-29" },
+  // add each new guide here
+];
+
 const xmlEscape = (s) =>
   String(s).replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[c]));
 
@@ -43,14 +48,14 @@ router.get("/sitemap.xml", async (req, res) => {
         ),
       ]);
 
-      const urls = [
+     const urls = [
         urlTag("/", null, "daily", "1.0"),
+        ...GUIDES.map((g) => urlTag(`/guides/${g.slug}`, g.updated, "monthly", "0.7")),
         ...models.rows.map((m) =>
           urlTag(`/models/${m.make_slug}/${m.model_slug}`, m.updated_at, "daily", "0.9")
         ),
         ...listings.rows.map((l) => urlTag(`/cars/${l.slug}`, l.updated_at)),
       ];
-
       cache = {
         xml:
           `<?xml version="1.0" encoding="UTF-8"?>` +
