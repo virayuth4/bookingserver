@@ -8,6 +8,14 @@ const zingoPool = require("../../../database/pgZingo");
 const { requireAuth } = require("../telegram/session");
 const { parsePriceInput } = require("../../../utils/parsePriceInput");
 
+async function getListingForMerchantBySlug(slug, merchantId) {
+  const { rows } = await zingoPool.query(
+    `SELECT * FROM "ev_listings" WHERE "slug" = $1 AND "posted_by" = $2 LIMIT 1`,
+    [slug, merchantId]
+  );
+  return rows[0] || null;
+}
+
 const MAX_IMAGES_PER_ROW = 30;     // photos + videos together
 const MAX_TOTAL_IMAGES = 40;       // photos + videos across all rows
 const MAX_TOTAL_VIDEOS = 3;        // keep this low, videos are big
@@ -635,6 +643,42 @@ router.get('/listings/id/:id', requireAuth, async (req, res) => {
     if (!listing) return res.status(404).json({ error: 'Listing not found.' });
 
     // Never cache: the edit form must always show the latest saved data
+    res.set('Cache-Control', 'no-store');
+
+    return res.status(200).json({
+      data: {
+        id: listing.id,
+        slug: listing.slug,
+        title: listing.title,
+        status: listing.status,
+        car: listing.car,
+        features: listing.features,
+        image_rows: normalizeImageRows(listing),
+      },
+    });
+  } catch (error) {
+    console.error('Error loading EV listing:', error);
+    return res.status(500).json({ error: 'Failed to load listing.' });
+  }
+});
+
+
+router.get('/listings/slug/:slug', requireAuth, async (req, res) => {
+  console.log("Get listing by slug")
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized.' });
+
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    // Adjust the pattern to match how your slugs are generated
+    if (!slug || slug.length > 200 || !/^[a-z0-9-]+$/.test(slug)) {
+      return res.status(400).json({ error: 'Invalid listing slug.' });
+    }
+
+    const listing = await getListingForMerchantBySlug(slug, userId);
+    // Same 404 whether it doesn't exist or belongs to someone else
+    if (!listing) return res.status(404).json({ error: 'Listing not found.' });
+
     res.set('Cache-Control', 'no-store');
 
     return res.status(200).json({

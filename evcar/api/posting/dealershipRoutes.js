@@ -257,4 +257,24 @@ router.put("/dealers/:id", requireAuth, requireAllowedUser, handleLogoUpload, as
     return res.status(500).json({ error: "Failed to save dealer profile. Please try again." });
   }
 });
+
+
+router.get("/dealers/by-name/:name/public", async (req, res) => {
+  try {
+    const name = String(req.params.name || "").trim();
+    if (!name) return res.status(400).json({ error: "Invalid dealer name." });
+
+    const { rows } = await zingoPool.query(
+      `SELECT ${COLUMNS} FROM "ev_dealers" WHERE lower("name") = lower($1) LIMIT 1`,
+      [name]
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Dealer profile not found." });
+
+    res.set("Cache-Control", "public, max-age=60");
+    return res.status(200).json({ data: rows[0] });
+  } catch (error) {
+    console.error("Error loading public dealer profile:", error);
+    return res.status(500).json({ error: "Failed to load dealer." });
+  }
+});
 module.exports = router;
