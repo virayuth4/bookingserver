@@ -244,6 +244,7 @@ const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social
       battery_kwh::float8 AS battery_kwh,
       range_km,
       car->>'range_standard' AS range_standard,
+      car->>'warranty_years' AS warranty_years,
       car->>'location'       AS location,
       car->>'seller_type'    AS seller_type,
       COALESCE((car->>'negotiable')::boolean, false) AS negotiable,
@@ -311,7 +312,8 @@ router.get('/listings/:slug', async (req, res) => {
              'social',      d.social,
              'location',    d.location,
              'map',         d.map,
-             'logo_url',    d.logo_url
+             'logo_url',    d.logo_url,
+             'messenger', d.messenger
            )
          END AS dealer
        FROM ev_listings l
