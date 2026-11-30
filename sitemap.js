@@ -5,10 +5,7 @@ const router = express.Router();
 
 const SITE = process.env.SITE_URL || "https://zeloev.com";
 
-const GUIDES = [
-  { slug: "bev-vs-phev", updated: "2026-11-29" },
-  // add each new guide here
-];
+
 
 const xmlEscape = (s) =>
   String(s).replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[c]));
@@ -26,7 +23,7 @@ const TTL_MS = 60 * 60 * 1000; // 1 hour
 const slugSql = (col) =>
   `trim(both '-' from regexp_replace(lower(${col}), '[^a-z0-9]+', '-', 'g'))`;
 
-router.get("/sitemap.xml", async (req, res) => {
+router.get("/sitemap-cars.xml", async (req, res) => {
   try {
     if (!cache.xml || Date.now() - cache.at > TTL_MS) {
       const [models, listings] = await Promise.all([
@@ -50,7 +47,6 @@ router.get("/sitemap.xml", async (req, res) => {
 
      const urls = [
         urlTag("/", null, "daily", "1.0"),
-        ...GUIDES.map((g) => urlTag(`/guides/${g.slug}`, g.updated, "monthly", "0.7")),
         ...models.rows.map((m) =>
           urlTag(`/models/${m.make_slug}/${m.model_slug}`, m.updated_at, "daily", "0.9")
         ),

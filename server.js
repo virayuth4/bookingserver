@@ -104,7 +104,7 @@ app.use('/api/evcar', require('./evcar/api/posting/postingRoutes.js'))
 app.use('/api/evcar', require('./evcar/api/posting/listingRoutes.js'))
 app.use('/api/evcar', require('./evcar/api/bumps/bumpRoutes.js'))
 app.use('/api/evcar', require('./evcar/api/events/trackRoutes.js'))
-app.use('/api/evcar', require('./sitemap.js'))
+app.use('/', require('./sitemap.js'))
 
 
 app.use('/api/evcar', require('./evcar/api/posting/dealershipRoutes.js'))
