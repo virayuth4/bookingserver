@@ -56,10 +56,6 @@ const app = express();
 app.use(cors(corsOptions));
 app.use(express.json());
 
-app.get('/robots.txt', (req, res) => {
-  res.type('text/plain');
-  res.send('User-agent: *\nDisallow:'); // or your preferred robots.txt content
-});
 
 
 
