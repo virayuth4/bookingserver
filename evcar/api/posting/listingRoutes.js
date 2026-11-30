@@ -180,6 +180,27 @@ router.get('/listings', async (req, res) => {
     where.push(sql.replace('?', `$${params.length}`));
   };
 
+// Dealer page: resolve the slug once, then filter by id
+const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social, telegram, map`;
+  const dealerslug =
+    typeof req.query.dealer === 'string' ? req.query.dealer.trim().toLowerCase().slice(0, 80) : '';
+  let dealer = null;
+  if (dealerslug) {
+    try {
+      const { rows } = await zingoPool.query(
+        `SELECT ${DEALER_COLUMNS} FROM "ev_dealers"
+         WHERE trim(both '-' from lower(regexp_replace("name", '[^a-zA-Z0-9]+', '-', 'g'))) = $1
+         LIMIT 1`,
+        [dealerslug]
+      );
+      dealer = rows[0] || null;
+    } catch (err) {
+      console.error('GET /listings dealer lookup failed', err);
+      return res.status(500).json({ error: 'Could not load listings' });
+    }
+    if (!dealer) return res.status(404).json({ error: 'Dealer not found.' });
+    add('dealer_id = ?', dealer.id);
+  }
   // Text search: every word must match title, make or model
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
   for (const term of q.split(/\s+/).filter(Boolean).slice(0, 5)) {
@@ -257,7 +278,7 @@ router.get('/listings', async (req, res) => {
     LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params
   );
-    res.json(rows);
+    res.json(dealer ? { dealer, listings: rows } : rows);
   } catch (err) {
     console.error('GET /listings failed', err);
     res.status(500).json({ error: 'Could not load listings' });

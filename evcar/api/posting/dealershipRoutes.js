@@ -260,6 +260,7 @@ router.put("/dealers/:id", requireAuth, requireAllowedUser, handleLogoUpload, as
 
 
 router.get("/dealers/by-name/:name/public", async (req, res) => {
+  console.log("getting dealers by name")
   try {
     const name = String(req.params.name || "").trim();
     if (!name) return res.status(400).json({ error: "Invalid dealer name." });
