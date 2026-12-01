@@ -33,6 +33,46 @@ function requireAdmin(req, res, next) {
 const slugSql = (col) =>
   `trim(both '-' from lower(regexp_replace(${col}, '[^a-zA-Z0-9]+', '-', 'g')))`;
 
+const LISTING_SELECT = `
+  SELECT
+    id, slug, title, status, condition, currency, year,
+    price::float8 AS price,
+    masked_price,
+    (SELECT d.name FROM ev_dealers d WHERE d.id = ev_listings.dealer_id) AS dealer_name,
+    mileage_km,
+    battery_kwh::float8 AS battery_kwh,
+    range_km,
+    car->>'range_standard' AS range_standard,
+    car->>'warranty_years' AS warranty_years,
+    car->>'location'       AS location,
+    car->>'seller_type'    AS seller_type,
+    COALESCE((car->>'negotiable')::boolean, false) AS negotiable,
+    bumped_at,
+    (bump_count > 0 AND bumped_at > now() - interval '24 hours') AS recently_bumped,
+    COALESCE(image_rows->0->'image_paths'->>0,
+             image_rows->1->'image_paths'->>0) AS cover_image,
+    CASE
+      WHEN ph.previous_price IS NOT NULL
+        AND ph.previous_currency = currency
+        AND price < ph.previous_price
+        AND ph.changed_at > now() - interval '30 days'
+      THEN ph.previous_price::float8
+    END AS previous_price
+  FROM ev_listings
+  LEFT JOIN LATERAL (
+    SELECT
+      (array_agg(p.price       ORDER BY p.recorded_at DESC, p.id DESC))[2] AS previous_price,
+      (array_agg(p.currency    ORDER BY p.recorded_at DESC, p.id DESC))[2] AS previous_currency,
+      (array_agg(p.recorded_at ORDER BY p.recorded_at DESC, p.id DESC))[1] AS changed_at
+    FROM (
+      SELECT price, currency, recorded_at, id
+        FROM ev_listing_prices
+       WHERE listing_id = ev_listings.id
+       ORDER BY recorded_at DESC, id DESC
+       LIMIT 2
+    ) p
+  ) ph ON true`;
+
 // GET /models: every make/model pair (for the sitemap and a models index)
 router.get('/models', async (req, res) => {
   try {
@@ -85,21 +125,13 @@ router.get('/models/:make/:model', async (req, res) => {
          WHERE ${match}`,
         params
       ),
-      zingoPool.query(
-        `SELECT
-           id, slug, title, status, condition, currency, year,
-           price::float8 AS price,
-           masked_price,
-           mileage_km, range_km,
-           car->>'location' AS location,
-           COALESCE(image_rows->0->'image_paths'->>0,
-                    image_rows->1->'image_paths'->>0) AS cover_image
-         FROM ev_listings
-         WHERE ${match}
-         ORDER BY (status = 'available') DESC, bumped_at DESC NULLS LAST
-         LIMIT 24`,
-        params
-      ),
+ zingoPool.query(
+  `${LISTING_SELECT}
+   WHERE ${match}
+   ORDER BY (status = 'available') DESC, bumped_at DESC NULLS LAST
+   LIMIT 24`,
+  params
+)
     ]);
 
     const s = stats.rows[0];
