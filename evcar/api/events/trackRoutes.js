@@ -5,7 +5,7 @@ const zingoPool = require("../../../database/pgZingo");
 const { getOptionalUserId } = require("../telegram/session");
 
 const EVENT_TYPES = new Set(["listing_click", "contact_click"]);
-const CHANNELS = new Set(["facebook", "telegram", "instagram", "phone"]);
+const CHANNELS = new Set(["facebook", "telegram", "instagram", "phone", "messenger", "whatsapp", "email", "sms"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const str = (v, max) => (typeof v === "string" && v ? v.slice(0, max) : null);
@@ -26,7 +26,7 @@ router.post(
   express.text({ type: () => true, limit: "4kb" }),
   async (req, res) => {
     res.status(204).end();
-
+    console.log("[track] received payload:", req.body);
     try {
       let raw = req.body;
       if (typeof raw === "string") raw = JSON.parse(raw);

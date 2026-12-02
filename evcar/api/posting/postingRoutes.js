@@ -663,6 +663,49 @@ router.get('/listings/id/:id', requireAuth, async (req, res) => {
 });
 
 
+// GET /listings/spec-suggestions?make=BYD&model=Seal
+// Most common battery/range combos already used for the same make + model.
+// GET /listings/spec-suggestions?make=BYD&model=Seal&engine=electric&year=2024
+router.get('/listings/spec-suggestions', requireAuth, async (req, res) => {
+  try {
+    const make = String(req.query.make ?? '').replace(/\s+/g, ' ').trim();
+    const model = String(req.query.model ?? '').replace(/\s+/g, ' ').trim();
+    const engine = String(req.query.engine ?? 'electric').trim().toLowerCase();
+    const year = Number(req.query.year);
+
+    if (
+      !make || !model || make.length > 50 || model.length > 80 ||
+      !ENGINES.includes(engine) ||
+      !Number.isInteger(year) || year < NUM_FIELDS.year.min || year > NUM_FIELDS.year.max
+    ) {
+      return res.status(200).json({ data: [] });
+    }
+
+    const { rows } = await zingoPool.query(
+      `SELECT "battery_kwh"::float8 AS "battery_kwh",
+              "range_km"::float8    AS "range_km",
+              COALESCE("car"->>'range_standard', 'wltp') AS "range_standard",
+              COUNT(*)::int AS "count"
+         FROM "ev_listings"
+        WHERE LOWER("make") = LOWER($1)
+          AND LOWER("model") = LOWER($2)
+          AND COALESCE("car"->>'engine', 'electric') = $3
+          AND "year" = $4
+          AND "battery_kwh" IS NOT NULL
+          AND "range_km" IS NOT NULL
+        GROUP BY 1, 2, 3
+        ORDER BY "count" DESC, "battery_kwh" DESC
+        LIMIT 3`,
+      [make, model, engine, year]
+    );
+
+    res.set('Cache-Control', 'no-store');
+    return res.status(200).json({ data: rows });
+  } catch (error) {
+    console.error('Error loading spec suggestions:', error);
+    return res.status(500).json({ error: 'Failed to load suggestions.' });
+  }
+});
 router.get('/listings/slug/:slug', requireAuth, async (req, res) => {
   console.log("Get listing by slug")
   try {

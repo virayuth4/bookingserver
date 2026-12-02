@@ -35,30 +35,33 @@ const slugSql = (col) =>
 
 const LISTING_SELECT = `
   SELECT
-    id, slug, title, status, condition, currency, year,
-    price::float8 AS price,
-    masked_price,
-    (SELECT d.name FROM ev_dealers d WHERE d.id = ev_listings.dealer_id) AS dealer_name,
-    mileage_km,
-    battery_kwh::float8 AS battery_kwh,
-    range_km,
-    car->>'range_standard' AS range_standard,
-    car->>'warranty_years' AS warranty_years,
-    car->>'location'       AS location,
-    car->>'seller_type'    AS seller_type,
-    COALESCE((car->>'negotiable')::boolean, false) AS negotiable,
-    bumped_at,
-    (bump_count > 0 AND bumped_at > now() - interval '24 hours') AS recently_bumped,
-    COALESCE(image_rows->0->'image_paths'->>0,
-             image_rows->1->'image_paths'->>0) AS cover_image,
+    ev_listings.id, ev_listings.slug, ev_listings.title, ev_listings.status,
+    ev_listings.condition, ev_listings.currency, ev_listings.year,
+    ev_listings.price::float8 AS price,
+    ev_listings.masked_price,
+    d.name              AS dealer_name,
+    d.official_dealership   AS official_dealership,
+    ev_listings.mileage_km,
+    ev_listings.battery_kwh::float8 AS battery_kwh,
+    ev_listings.range_km,
+    ev_listings.car->>'range_standard' AS range_standard,
+    ev_listings.car->>'warranty_years' AS warranty_years,
+    ev_listings.car->>'location'       AS location,
+    ev_listings.car->>'seller_type'    AS seller_type,
+    COALESCE((ev_listings.car->>'negotiable')::boolean, false) AS negotiable,
+    ev_listings.bumped_at,
+    (ev_listings.bump_count > 0 AND ev_listings.bumped_at > now() - interval '24 hours') AS recently_bumped,
+    COALESCE(ev_listings.image_rows->0->'image_paths'->>0,
+             ev_listings.image_rows->1->'image_paths'->>0) AS cover_image,
     CASE
       WHEN ph.previous_price IS NOT NULL
-        AND ph.previous_currency = currency
-        AND price < ph.previous_price
+        AND ph.previous_currency = ev_listings.currency
+        AND ev_listings.price < ph.previous_price
         AND ph.changed_at > now() - interval '30 days'
       THEN ph.previous_price::float8
     END AS previous_price
   FROM ev_listings
+  LEFT JOIN ev_dealers d ON d.id = ev_listings.dealer_id
   LEFT JOIN LATERAL (
     SELECT
       (array_agg(p.price       ORDER BY p.recorded_at DESC, p.id DESC))[2] AS previous_price,
@@ -72,7 +75,6 @@ const LISTING_SELECT = `
        LIMIT 2
     ) p
   ) ph ON true`;
-
 // GET /models: every make/model pair (for the sitemap and a models index)
 router.get('/models', async (req, res) => {
   try {
@@ -266,33 +268,39 @@ const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social
   params.push(limit, offset);
 
   try {
-   const { rows } = await zingoPool.query(
-    `SELECT
-      id, slug, title, status, condition, currency, year,
-      price::float8       AS price,
-      masked_price as masked_price,
-      (SELECT d.name FROM ev_dealers d WHERE d.id = ev_listings.dealer_id) AS dealer_name,
-      mileage_km,
-      battery_kwh::float8 AS battery_kwh,
-      range_km,
-      car->>'range_standard' AS range_standard,
-      car->>'warranty_years' AS warranty_years,
-      car->>'location'       AS location,
-      car->>'seller_type'    AS seller_type,
-      COALESCE((car->>'negotiable')::boolean, false) AS negotiable,
-      bumped_at,
-      (bump_count > 0 AND bumped_at > now() - interval '24 hours') AS recently_bumped,
-      COALESCE(image_rows->0->'image_paths'->>0, image_rows->1->'image_paths'->>0) AS cover_image,
+  const { rows } = await zingoPool.query(
+  `SELECT
+      ev_listings.id, ev_listings.slug, ev_listings.title, ev_listings.status,
+      ev_listings.condition, ev_listings.currency, ev_listings.year,
+      ev_listings.price::float8       AS price,
+      ev_listings.masked_price        AS masked_price,
+      d.name                          AS dealer_name,
+      d.official_dealership               AS official_dealership,
+      ev_listings.mileage_km,
+      ev_listings.battery_kwh::float8 AS battery_kwh,
+      ev_listings.range_km,
+      ev_listings.car->>'range_standard' AS range_standard,
+      ev_listings.car->>'warranty_years' AS warranty_years,
+      ev_listings.car->>'location'       AS location,
+      ev_listings.car->>'seller_type'    AS seller_type,
+      COALESCE((ev_listings.car->>'negotiable')::boolean, false) AS negotiable,
+      ev_listings.bumped_at,
+      (ev_listings.bump_count > 0 AND ev_listings.bumped_at > now() - interval '24 hours') AS recently_bumped,
+      COALESCE(
+        ev_listings.image_rows->0->'image_paths'->>0,
+        ev_listings.image_rows->1->'image_paths'->>0
+      ) AS cover_image,
 
       -- Only set when the latest change was a recent drop in the same currency
       CASE
         WHEN ph.previous_price IS NOT NULL
-          AND ph.previous_currency = currency
-          AND price < ph.previous_price
+          AND ph.previous_currency = ev_listings.currency
+          AND ev_listings.price < ph.previous_price
           AND ph.changed_at > now() - interval '30 days'
         THEN ph.previous_price::float8
       END AS previous_price
     FROM ev_listings
+    LEFT JOIN ev_dealers d ON d.id = ev_listings.dealer_id
     LEFT JOIN LATERAL (
       SELECT
         (array_agg(p.price    ORDER BY p.recorded_at DESC, p.id DESC))[2] AS previous_price,
@@ -307,10 +315,10 @@ const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social
       ) p
     ) ph ON true
     WHERE ${where.join(' AND ')}
-    ORDER BY (status = 'available') DESC, ${orderBy}
+    ORDER BY (ev_listings.status = 'available') DESC, ${orderBy}
     LIMIT $${params.length - 1} OFFSET $${params.length}`,
-    params
-  );
+  params
+);
     res.json(dealer ? { dealer, listings: rows } : rows);
   } catch (err) {
     console.error('GET /listings failed', err);
