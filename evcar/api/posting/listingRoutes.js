@@ -8,6 +8,7 @@ const { requireAuth } = require("../telegram/session");
 // (CHECK constraint / enum) and with STATUS_OPTIONS in MyListings.jsx.
 const LISTING_STATUSES = ['available', 'reserved', 'sold'];
 
+
 const SORTS = {
   newest: 'bumped_at DESC, id DESC',
   price_asc: 'price ASC NULLS LAST, id DESC',
@@ -436,10 +437,41 @@ router.get('/listings/:slug/similar', async (req, res) => {
 // Listings posted by the logged-in user. Same columns as GET /listings,
 // so the same card works for both.
 router.get('/me/listings', requireAuth, async (req, res) => {
-  console.log("GET /me/listings");
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
   const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
   const userId = req.user.id; // <- adjust to however requireAuth exposes the user
+
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+  const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+
+  if (status && !LISTING_STATUSES.includes(status)) {
+    return res.status(400).json({ error: 'Invalid status' });
+  }
+
+  const where = ['posted_by = $1', 'deleted_at IS NULL'];
+  const params = [userId];
+
+  if (status) {
+    params.push(status);
+    where.push(`status = $${params.length}`);
+  }
+
+  if (q) {
+    // Escape LIKE wildcards so "%" or "_" in the search box match literally
+    const escaped = q.replace(/[\\%_]/g, (c) => `\\${c}`);
+    params.push(`%${escaped}%`);
+    const p = `$${params.length}`;
+    where.push(`(
+      title ILIKE ${p}
+      OR slug ILIKE ${p}
+      OR car->>'location' ILIKE ${p}
+      OR year::text ILIKE ${p}
+    )`);
+  }
+
+  params.push(limit, offset);
+  const limitParam = `$${params.length - 1}`;
+  const offsetParam = `$${params.length}`;
 
   try {
     const { rows } = await zingoPool.query(
@@ -452,23 +484,24 @@ router.get('/me/listings', requireAuth, async (req, res) => {
          currency,
          year,
          price::float8       AS price,
+         masked_price AS masked_price,
          mileage_km,
          battery_kwh::float8 AS battery_kwh,
          range_km,
-         car->>'location'                             AS location,
+         car->>'location'                               AS location,
          COALESCE((car->>'negotiable')::boolean, false) AS negotiable,
          COALESCE(
            image_rows->0->'image_paths'->>0,
            image_rows->1->'image_paths'->>0
-         )                                            AS cover_image,
+         )                                              AS cover_image,
          bumped_at,
          created_at,
          dealer_id
        FROM ev_listings
-       WHERE posted_by = $1 AND deleted_at IS NULL
+       WHERE ${where.join(' AND ')}
        ORDER BY bumped_at DESC NULLS LAST, created_at DESC
-       LIMIT $2 OFFSET $3`,
-      [userId, limit, offset]
+       LIMIT ${limitParam} OFFSET ${offsetParam}`,
+      params
     );
     res.json(rows);
   } catch (err) {

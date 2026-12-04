@@ -33,7 +33,7 @@ const defaultOrigins = [
         'http://localhost:9000',
         'http://127.0.0.1:3000',
         'http://127.0.0.1:9000',
-        'http://192.168.18.58:3000',
+        'http://192.168.18.6:3000',
         'https://king-prawn-app-rrla3.ondigitalocean.app',
         'https://acmereserve.com',
         'https://www.acmereserve.com',
