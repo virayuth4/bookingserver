@@ -341,7 +341,7 @@ router.get('/listings/:slug', async (req, res) => {
          l.masked_price AS masked_price,
          l.mileage_km,
          l.battery_kwh::float8 AS battery_kwh,
-         l.range_km, l.connector, l.car, l.features, l.image_rows, l.created_at,
+         l.range_km, l.connector, l.car, l.features, l.image_rows, l.created_at, l.updated_at, l.bumped_at,
          CASE
            WHEN d.id IS NULL THEN NULL
            ELSE json_build_object(
