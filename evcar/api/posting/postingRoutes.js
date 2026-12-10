@@ -135,7 +135,7 @@ const SELLER_TYPES = ['dealer', 'private'];
 const SERVICE_HISTORY = ['full', 'partial', 'none'];
 const CURRENCIES = ['USD', 'KHR', 'THB', 'VND', 'EUR'];
 const BODY_TYPES = [
-  'Sedan', 'SUV', 'Hatchback', 'Crossover', 'Wagon', 'Coupe',
+  'Sedan', 'SUV', 'Hatchback', 'Crossover SUV', 'Wagon', 'Coupe',
   'Convertible', 'Pickup truck', 'Van / MPV', 'Microcar / City car',
 ];
 const ENGINES = ['electric', 'hybrid', 'erev'];
