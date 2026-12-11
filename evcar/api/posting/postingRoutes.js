@@ -169,7 +169,7 @@ const NUM_FIELDS = {
   warranty_years:         { min: 0, max: 30 },   
   ac_charge_kw:           { min: 0, max: 350 },
   dc_charge_kw:           { min: 0, max: 1500 },
-  charge_10_80_min:       { min: 1, max: 600, int: true },
+  charge_10_80_min:       { min: 1, max: 600 },
   power_kw:               { min: 1, max: 2000 },
   torque_nm:              { min: 1, max: 5000 },
   zero_to_100:            { min: 1, max: 60 },
@@ -546,8 +546,7 @@ async function recordPriceIfChanged(db, listingId, p) {
 // Note: no slug here. It's generated on create and never edited.
 function parseListingBody(body) {
   const carResult = parseCar(body.car);
-  console.log('raw:', JSON.parse(body.car).combined_range_km);
-console.log('parsed:', carResult.value.combined_range_km);
+
   if (carResult.error) return { error: { status: 400, message: carResult.error } };
   const car = carResult.value;
 
