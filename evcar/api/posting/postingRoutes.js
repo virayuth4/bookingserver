@@ -162,6 +162,8 @@ const NUM_FIELDS = {
   battery_kwh:            { min: 1, max: 300 },
   battery_health_pct:     { min: 1, max: 100 },
   range_km:               { min: 1, max: 2000, int: true },
+  combined_range_km: { min: 1, max: 3000, int: true },
+
   battery_warranty_years: { min: 0, max: 30 },
   battery_warranty_km:    { min: 0, max: 1_000_000, int: true },
   warranty_years:         { min: 0, max: 30 },   
@@ -191,6 +193,7 @@ const FIELD_LABELS = {
   seats: 'Seats',
   price: 'Price',
   mileage_km: 'Mileage',
+  combined_range_km: 'Combined range',
   owners: 'Previous owners',
   battery_kwh: 'Battery capacity',
   battery_health_pct: 'Battery health',
@@ -432,6 +435,11 @@ for (const [field, rule] of Object.entries(NUM_FIELDS)) {
   if (!car.range_standard) car.range_standard = 'wltp';
   if (!car.connector) car.connector = 'unknown';
   if (!car.engine) car.engine = 'electric';
+  if (car.engine === 'electric') {
+  car.combined_range_km = null;
+} else if (car.combined_range_km !== null && car.combined_range_km <= car.range_km) {
+  return { error: 'Combined range should be higher than the electric-only range.' };
+}
 
 const priceInfo = parsePriceInput(input.price);
 if (priceInfo.kind === 'empty') return { error: 'Price is required.' };
@@ -538,14 +546,24 @@ async function recordPriceIfChanged(db, listingId, p) {
 // Note: no slug here. It's generated on create and never edited.
 function parseListingBody(body) {
   const carResult = parseCar(body.car);
+  console.log('raw:', JSON.parse(body.car).combined_range_km);
+console.log('parsed:', carResult.value.combined_range_km);
   if (carResult.error) return { error: { status: 400, message: carResult.error } };
   const car = carResult.value;
+
+  
 
   const featuresResult = parseFeatures(body.features);
   if (featuresResult.error) return { error: { status: 400, message: featuresResult.error } };
 
   const status = (body.status || 'available').trim().toLowerCase();
   if (!STATUSES.includes(status)) return { error: { status: 400, message: 'Invalid listing status.' } };
+
+  const combined = car.combined_range_km == null ? null : Number(car.combined_range_km);
+if (combined !== null && (!Number.isFinite(combined) || combined <= 0)) {
+  return { error: { status: 400, message: 'Invalid combined range.' } };
+}
+if (car.engine === 'electric') car.combined_range_km = null;
 
   // Title is always built on the server so it can't drift from the specs.
 const rawTitle = Array.isArray(body.title) ? body.title[0] : body.title;
@@ -796,18 +814,19 @@ try {
   await client.query('BEGIN');
 
   const result = await client.query(
-    `INSERT INTO "ev_listings" (
+      `INSERT INTO "ev_listings" (
       "posted_by", "slug", "title", "status", "condition",
       "make", "model", "year", "price", "masked_price", "price_min", "price_max", "currency", "mileage_km",
-      "battery_kwh", "range_km", "connector", "body_type",
+      "battery_kwh", "range_km", "combined_range_km", "connector", "body_type",
       "car", "features", "image_rows"
     )
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
     RETURNING "id", "slug"`,
     [
       postedBy, slug, title, status, car.condition,
       car.make, car.model, car.year, car.price, car.masked_price, car.price_min, car.price_max,
-      car.currency, car.mileage_km, car.battery_kwh, car.range_km, car.connector, car.body_type,
+      car.currency, car.mileage_km, car.battery_kwh, car.range_km, car.combined_range_km,
+      car.connector, car.body_type,
       JSON.stringify(car), JSON.stringify(features), JSON.stringify(imageRows),
     ]
   );
@@ -896,20 +915,21 @@ router.put('/listings/:id', requireAuth, handleBookingMulter, async (req, res) =
       await client.query('BEGIN');
 
       saveResult = await client.query(
-        `UPDATE "ev_listings"
+       `UPDATE "ev_listings"
             SET "title"=$1, "status"=$2, "condition"=$3,
                 "make"=$4, "model"=$5, "year"=$6,
                 "price"=$7, "masked_price"=$8, "price_min"=$9, "price_max"=$10, "currency"=$11,
-                "mileage_km"=$12, "battery_kwh"=$13, "range_km"=$14, "connector"=$15,
-                "body_type"=$16, "car"=$17, "features"=$18, "image_rows"=$19,
+                "mileage_km"=$12, "battery_kwh"=$13, "range_km"=$14, "combined_range_km"=$15,
+                "connector"=$16, "body_type"=$17, "car"=$18, "features"=$19, "image_rows"=$20,
                 "updated_at"=now()
-          WHERE "id"=$20 AND "posted_by"=$21
+          WHERE "id"=$21 AND "posted_by"=$22
           RETURNING "id", "slug"`,
         [
           title, status, car.condition,
           car.make, car.model, car.year,
           car.price, car.masked_price, car.price_min, car.price_max, car.currency,
-          car.mileage_km, car.battery_kwh, car.range_km, car.connector, car.body_type,
+          car.mileage_km, car.battery_kwh, car.range_km, car.combined_range_km,
+          car.connector, car.body_type,
           JSON.stringify(car), JSON.stringify(features), JSON.stringify(imageRows),
           listingId, postedBy,
         ]

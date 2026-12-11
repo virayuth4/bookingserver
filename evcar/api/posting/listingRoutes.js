@@ -13,9 +13,11 @@ const SORTS = {
   newest: 'bumped_at DESC, id DESC',
   price_asc: 'price ASC NULLS LAST, id DESC',
   price_desc: 'price DESC NULLS LAST, id DESC',
-  range_desc: 'range_km DESC NULLS LAST, id DESC',
+  range_desc: 'COALESCE(combined_range_km, range_km) DESC NULLS LAST, id DESC',
   year_desc: 'year DESC NULLS LAST, id DESC',
 };
+
+
 
 const num = (v) => {
   if (v === undefined || v === '') return null;
@@ -45,6 +47,8 @@ const LISTING_SELECT = `
     ev_listings.mileage_km,
     ev_listings.battery_kwh::float8 AS battery_kwh,
     ev_listings.range_km,
+    ev_listings.combined_range_km,
+    ev_listings.car->>'engine'         AS engine,
     ev_listings.car->>'range_standard' AS range_standard,
     ev_listings.car->>'warranty_years' AS warranty_years,
     ev_listings.car->>'location'       AS location,
@@ -279,7 +283,9 @@ const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social
       d.official_dealership               AS official_dealership,
       ev_listings.mileage_km,
       ev_listings.battery_kwh::float8 AS battery_kwh,
-      ev_listings.range_km,
+     ev_listings.range_km,
+      ev_listings.combined_range_km,
+      ev_listings.car->>'engine'         AS engine,
       ev_listings.car->>'range_standard' AS range_standard,
       ev_listings.car->>'warranty_years' AS warranty_years,
       ev_listings.car->>'location'       AS location,
@@ -341,7 +347,7 @@ router.get('/listings/:slug', async (req, res) => {
          l.masked_price AS masked_price,
          l.mileage_km,
          l.battery_kwh::float8 AS battery_kwh,
-         l.range_km, l.connector, l.car, l.features, l.image_rows, l.created_at, l.updated_at, l.bumped_at,
+         l.range_km, l.combined_range_km, l.car->>'engine' AS engine, l.car->>'location' AS location,l.connector, l.car, l.features, l.image_rows, l.created_at, l.updated_at, l.bumped_at,
          CASE
            WHEN d.id IS NULL THEN NULL
            ELSE json_build_object(
@@ -488,6 +494,8 @@ router.get('/me/listings', requireAuth, async (req, res) => {
          mileage_km,
          battery_kwh::float8 AS battery_kwh,
          range_km,
+         combined_range_km,
+         car->>'engine'                                 AS engine,
          car->>'location'                               AS location,
          COALESCE((car->>'negotiable')::boolean, false) AS negotiable,
          COALESCE(
