@@ -13,7 +13,8 @@ const SORTS = {
   newest: 'bumped_at DESC, id DESC',
   price_asc: 'price ASC NULLS LAST, id DESC',
   price_desc: 'price DESC NULLS LAST, id DESC',
-  range_desc: 'COALESCE(combined_range_km, range_km) DESC NULLS LAST, id DESC',
+  range_desc: 'range_km DESC NULLS LAST, id DESC',
+  total_range_desc: 'COALESCE(combined_range_km, range_km) DESC NULLS LAST, id DESC',
   year_desc: 'year DESC NULLS LAST, id DESC',
 };
 
@@ -208,6 +209,7 @@ router.patch('/listings/:slug/dealer', requireAuth, requireAdmin, async (req, re
   }
 });
 
+// GET /LISTINGS
 router.get('/listings', async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
   const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
@@ -221,6 +223,8 @@ router.get('/listings', async (req, res) => {
 
 // Dealer page: resolve the slug once, then filter by id
 const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social, telegram, map`;
+  // On a brand page with the default sort, official dealers come first
+
   const dealerslug =
     typeof req.query.dealer === 'string' ? req.query.dealer.trim().toLowerCase().slice(0, 80) : '';
   let dealer = null;
@@ -263,11 +267,38 @@ const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social
     where.push(`(lower(make) = lower(${exact}) OR (make IS NULL AND title ILIKE ${prefix}))`);
   }
 
+  const officialFirst =
+    make && !req.query.sort ? 'COALESCE(d.official_dealership, false) DESC,' : '';
+
   // Range filters
   if (num(req.query.min_price) !== null) add('price >= ?', num(req.query.min_price));
   if (num(req.query.max_price) !== null) add('price <= ?', num(req.query.max_price));
   if (num(req.query.min_year) !== null) add('year >= ?', num(req.query.min_year));
-  if (num(req.query.min_range) !== null) add('range_km >= ?', num(req.query.min_range));
+    if (num(req.query.min_total_range) !== null) {
+    add('COALESCE(combined_range_km, range_km) >= ?', num(req.query.min_total_range));
+  }
+    if (num(req.query.min_range) !== null) add('range_km >= ?', num(req.query.min_range));
+
+  // JSON filters (keys are fixed here, values are parameterized)
+  for (const key of ['body_type', 'engine']) {
+    const value = typeof req.query[key] === 'string' ? req.query[key].trim().slice(0, 30) : '';
+    if (value) add(`lower(ev_listings.car->>'${key}') = lower(?)`, value);
+  }
+
+    const COLOR_PATTERNS = {
+    white: 'white',
+    black: 'black',
+    gray: 'gray|grey',
+    silver: 'silver',
+    blue: 'blue',
+    red: 'red',
+    orange: 'orange',
+    purple: 'purple',
+  };
+  const color = typeof req.query.color === 'string' ? req.query.color.toLowerCase() : '';
+  if (Object.hasOwn(COLOR_PATTERNS, color)) {
+    add(`ev_listings.car->>'exterior_color' ~* ?`, `\\m(${COLOR_PATTERNS[color]})\\M`);
+  }
 
   const orderBy = SORTS[req.query.sort] || SORTS.newest;
   params.push(limit, offset);
@@ -322,7 +353,7 @@ const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social
       ) p
     ) ph ON true
     WHERE ${where.join(' AND ')}
-    ORDER BY (ev_listings.status = 'available') DESC, ${orderBy}
+    ORDER BY (ev_listings.status = 'available') DESC, ${officialFirst} ${orderBy}
     LIMIT $${params.length - 1} OFFSET $${params.length}`,
   params
 );
