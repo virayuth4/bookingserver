@@ -18,7 +18,7 @@ async function getListingForMerchantBySlug(slug, merchantId) {
 
 const MAX_IMAGES_PER_ROW = 30;     // photos + videos together
 const MAX_TOTAL_IMAGES = 40;       // photos + videos across all rows
-const MAX_TOTAL_VIDEOS = 3;        // keep this low, videos are big
+const MAX_TOTAL_VIDEOS = 1;        // keep this low, videos are big
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;  // 10MB
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;  // 50MB
 const VIDEO_URL_RE = /\.(mp4|m4v|mov|webm)(\?.*)?$/i;
@@ -215,7 +215,22 @@ const VIN_RE = /^[A-Z0-9]{5,17}$/;
 // ---------------------------------------------------------------------------
 // Parsers
 // ---------------------------------------------------------------------------
+function parseVideos(raw, userId, previousSet, allowNew) {
+  let list;
+  try { list = JSON.parse(raw || "[]"); } catch { return { error: "Invalid videos data." }; }
+  if (!Array.isArray(list)) return { error: "Invalid videos data." };
+  if (list.length > MAX_TOTAL_VIDEOS) {
+    return { error: `You can add up to ${MAX_TOTAL_VIDEOS} videos in total.` };
+  }
 
+  for (const url of list) {
+    if (typeof url !== "string" || !isVideoUrl(url)) return { error: "Invalid video." };
+    if (previousSet.has(url)) continue; // keeping or removing an old video is always allowed
+    if (!allowNew) return { status: 403, error: "Video uploads are available on paid plans." };
+    if (!url.startsWith(ownPrefix(userId))) return { error: "Invalid video." };
+  }
+  return { value: list };
+}
 
 function parseImageRows(raw, userId, previousSet) {
   let parsed;
@@ -225,6 +240,9 @@ function parseImageRows(raw, userId, previousSet) {
   const value = [];
   let total = 0;
   let videos = 0;
+  let photos = 0;
+
+
 
   for (const row of parsed) {
     const label = String(row?.label || "").trim();
@@ -234,18 +252,26 @@ function parseImageRows(raw, userId, previousSet) {
     if (paths.length > MAX_IMAGES_PER_ROW) {
       return { error: `"${label}" can have up to ${MAX_IMAGES_PER_ROW} photos/videos.` };
     }
-    for (const url of paths) {
-      if (!previousSet.has(url) && !url.startsWith(ownPrefix(userId))) {
-        return { error: "Invalid media in photo rows." };
-      }
-      if (isVideoUrl(url)) videos++;
+   for (const url of paths) {
+    if (!previousSet.has(url) && !url.startsWith(ownPrefix(userId))) {
+      return { error: "Invalid media in photo rows." };
     }
-    total += paths.length;
-    value.push({ label, image_paths: paths });
+    if (isVideoUrl(url)) {
+      videos++;
+      if (!previousSet.has(url)) return { error: "Videos go in the Videos section." };
+    } else {
+      photos++;
+    }
   }
+  total += paths.length;
+  value.push({ label, image_paths: paths });
+}
 
-  if (total > MAX_TOTAL_IMAGES) return { error: `You can upload up to ${MAX_TOTAL_IMAGES} photos/videos in total.` };
-  if (videos > MAX_TOTAL_VIDEOS) return { error: `You can add up to ${MAX_TOTAL_VIDEOS} videos in total.` };
+  if (photos < 1) {
+  return { error: "Please upload at least one photo. The first photo is your cover image." };
+}
+  if (total > MAX_TOTAL_IMAGES) return { error: `You can upload up to ${MAX_TOTAL_IMAGES} photos in total.` };
+  if (videos > MAX_TOTAL_VIDEOS) return { error: "You can add only one video in total." };
   return { value };
 }
 function groupNewFilesByRow(files) {
@@ -492,12 +518,22 @@ function parseFeatures(raw) {
 const buildTitle = (car) =>
   [car.year, car.make, car.model, car.trim].filter(Boolean).join(' ');
 
-async function getListingForMerchant(listingId, merchantId) {
+async function getListingForMerchant(listingId, userId) {
   const { rows } = await zingoPool.query(
-    `SELECT * FROM "ev_listings" WHERE "id" = $1 AND "user_id" = $2 LIMIT 1`,
-    [listingId, merchantId]
+    `SELECT "id", "slug", "title", "status", "car", "features", "image_rows", "videos"
+       FROM "ev_listings"
+      WHERE "id" = $1 AND "posted_by" = $2
+      LIMIT 1`,
+    [listingId, userId]
   );
-  return rows[0] || null;
+  if (!rows[0]) return null;
+  return {
+    ...rows[0],
+    car: parseJsonField(rows[0].car, {}),
+    features: parseJsonField(rows[0].features, []),
+    image_rows: parseJsonField(rows[0].image_rows, []),
+    videos: parseJsonField(rows[0].videos, []),
+  };
 }
 
 function priceFields(info) {
@@ -750,6 +786,7 @@ router.get('/listings/slug/:slug', requireAuth, async (req, res) => {
         car: listing.car,
         features: listing.features,
         image_rows: normalizeImageRows(listing),
+        videos: parseJsonField(listing.videos, []),
       },
     });
   } catch (error) {
@@ -765,6 +802,13 @@ router.post("/uploads/presign", requireAuth, express.json(), async (req, res) =>
       return res.status(400).json({ error: `Send between 1 and ${MAX_TOTAL_IMAGES} files.` });
     }
 
+    const videoCount = files.filter((f) => ALLOWED_VIDEO_MIME.includes(String(f?.type || ""))).length;
+if (videoCount > MAX_TOTAL_VIDEOS) {
+  return res.status(400).json({ error: "You can add only one video per listing." });
+}
+
+
+
     const out = [];
     for (const f of files) {
       const type = String(f?.type || "");
@@ -777,12 +821,13 @@ router.post("/uploads/presign", requireAuth, express.json(), async (req, res) =>
         return res.status(400).json({ error: `A file is larger than ${limit / 1024 / 1024}MB.` });
       }
 
-      out.push(
-        await createPresignedUpload({
-          prefix: `${MEDIA_PREFIX}/${req.user.id}`,
-          contentType: type,
-        })
-      );
+    out.push(
+  await createPresignedUpload({
+    prefix: `${MEDIA_PREFIX}/${req.user.id}`,
+    contentType: type,
+    size: f.size,
+  })
+);
     }
     return res.json({ data: out });
   } catch (err) {
@@ -805,8 +850,13 @@ router.post('/listings', requireAuth, handleBookingMulter, async (req, res) => {
     const rowsResult = parseImageRows(req.body.image_rows_meta, postedBy, new Set());
     if (rowsResult.error) return res.status(400).json({ error: rowsResult.error });
     const imageRows = rowsResult.value;
+        const canUploadVideo = (user) => Boolean(true);
 
-const slug = await generateUniqueSlug();
+
+  const slug = await generateUniqueSlug();
+  const vidResult = parseVideos(req.body.video_paths, postedBy, new Set(), canUploadVideo(req.user));
+  if (vidResult.error) return res.status(vidResult.status || 400).json({ error: vidResult.error });
+  const videos = vidResult.value;
 
 const client = await zingoPool.connect();
 try {
@@ -817,16 +867,16 @@ try {
       "posted_by", "slug", "title", "status", "condition",
       "make", "model", "year", "price", "masked_price", "price_min", "price_max", "currency", "mileage_km",
       "battery_kwh", "range_km", "combined_range_km", "connector", "body_type",
-      "car", "features", "image_rows"
+      "car", "features", "image_rows", "videos"
     )
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22, $23)
     RETURNING "id", "slug"`,
     [
       postedBy, slug, title, status, car.condition,
       car.make, car.model, car.year, car.price, car.masked_price, car.price_min, car.price_max,
       car.currency, car.mileage_km, car.battery_kwh, car.range_km, car.combined_range_km,
       car.connector, car.body_type,
-      JSON.stringify(car), JSON.stringify(features), JSON.stringify(imageRows),
+      JSON.stringify(car), JSON.stringify(features), JSON.stringify(imageRows),JSON.stringify(videos),
     ]
   );
 
@@ -906,6 +956,11 @@ router.put('/listings/:id', requireAuth, handleBookingMulter, async (req, res) =
 
     const keptSet = new Set(flattenImageRowPaths(imageRows));
     const removedPaths = previousPaths.filter((url) => !keptSet.has(url));
+        const canUploadVideo = (user) => Boolean(true);
+    const previousVideos = parseJsonField(existing.videos, []);
+    const vidResult = parseVideos(req.body.video_paths, postedBy, new Set(previousVideos), canUploadVideo(req.user));
+    if (vidResult.error) return res.status(vidResult.status || 400).json({ error: vidResult.error });
+    const videos = vidResult.value;
 
     // ---- Save + price history in one transaction -----------------------------
     const client = await zingoPool.connect();
@@ -920,8 +975,8 @@ router.put('/listings/:id', requireAuth, handleBookingMulter, async (req, res) =
                 "price"=$7, "masked_price"=$8, "price_min"=$9, "price_max"=$10, "currency"=$11,
                 "mileage_km"=$12, "battery_kwh"=$13, "range_km"=$14, "combined_range_km"=$15,
                 "connector"=$16, "body_type"=$17, "car"=$18, "features"=$19, "image_rows"=$20,
-                "updated_at"=now()
-          WHERE "id"=$21 AND "posted_by"=$22
+                "updated_at"=now(), "videos"=$21
+          WHERE "id"=$22 AND "posted_by"=$23
           RETURNING "id", "slug"`,
         [
           title, status, car.condition,
@@ -929,7 +984,7 @@ router.put('/listings/:id', requireAuth, handleBookingMulter, async (req, res) =
           car.price, car.masked_price, car.price_min, car.price_max, car.currency,
           car.mileage_km, car.battery_kwh, car.range_km, car.combined_range_km,
           car.connector, car.body_type,
-          JSON.stringify(car), JSON.stringify(features), JSON.stringify(imageRows),
+          JSON.stringify(car), JSON.stringify(features), JSON.stringify(imageRows), JSON.stringify(videos),
           listingId, postedBy,
         ]
       );
@@ -943,6 +998,7 @@ router.put('/listings/:id', requireAuth, handleBookingMulter, async (req, res) =
       await recordPriceIfChanged(client, listingId, car);
 
       await client.query('COMMIT');
+ 
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err; // handled by the outer catch below
@@ -950,8 +1006,9 @@ router.put('/listings/:id', requireAuth, handleBookingMulter, async (req, res) =
       client.release();
     }
 
-    // Only delete files after the transaction has committed
-    deleteMediaFromS3(removedPaths); // fire-and-forget
+     const keptVideos = new Set(videos);
+    const removedVideos = previousVideos.filter((u) => !keptVideos.has(u));
+    deleteMediaFromS3([...removedPaths, ...removedVideos]);
 
     return res.status(200).json({
       message: 'Listing saved.',

@@ -373,7 +373,7 @@ router.get('/listings/:slug', async (req, res) => {
   try {
     const { rows } = await zingoPool.query(
       `SELECT
-         l.id, l.slug, l.title, l.status, l.condition, l.make, l.model, l.year, l.currency,
+         l.id, l.slug, l.title, l.status, l.condition, l.make, l.model, l.year, l.currency, l.videos,
          l.price::float8       AS price,
          l.masked_price AS masked_price,
          l.mileage_km,

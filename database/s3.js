@@ -15,9 +15,10 @@ const EXT_BY_MIME = {
 const UPLOAD_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 // Returns a short-lived URL the browser can PUT a file to directly.
-const createPresignedUpload = async ({ prefix, contentType }) => {
+const createPresignedUpload = async ({ prefix, contentType, size }) => {
   const ext = EXT_BY_MIME[contentType];
   if (!ext) throw new Error(`Unsupported content type: ${contentType}`);
+  if (!Number.isInteger(size) || size <= 0) throw new Error("A valid file size is required.");
 
   const key = `${prefix.replace(/\/$/, "")}/${crypto.randomUUID()}.${ext}`;
   const uploadUrl = await getSignedUrl(
@@ -26,6 +27,7 @@ const createPresignedUpload = async ({ prefix, contentType }) => {
       Bucket: process.env.S3_BUCKET_NAME,
       Key: key,
       ContentType: contentType,
+      ContentLength: size, // S3 rejects the PUT if the real body size differs
       CacheControl: UPLOAD_CACHE_CONTROL,
     }),
     { expiresIn: 600 }
@@ -33,7 +35,7 @@ const createPresignedUpload = async ({ prefix, contentType }) => {
 
   return {
     uploadUrl,
-    publicUrl: getCdnUrl(key), // CloudFront URL, same format your old uploads returned
+    publicUrl: getCdnUrl(key),
     contentType,
     cacheControl: UPLOAD_CACHE_CONTROL,
   };

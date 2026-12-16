@@ -138,7 +138,7 @@ async function logMerchantTokenAtStartup() {
 const BOOKING_TABLE = 'booking_pages';
 const MAX_IMAGES_PER_ROW = 5;      // now counts photos + videos together
 const MAX_TOTAL_IMAGES = 40;       // photos + videos across all rows
-const MAX_TOTAL_VIDEOS = 5;        // keep this low, videos are big
+const MAX_TOTAL_VIDEOS = 1;        // keep this low, videos are big
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;  // 10MB
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;  // 50MB
 const MAX_CLOSED_DATES = 366;
