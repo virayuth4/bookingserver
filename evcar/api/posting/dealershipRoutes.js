@@ -113,6 +113,39 @@ const parseId = (raw) => {
   return Number.isInteger(id) && id > 0 ? id : null;
 };
 
+const MESSENGER_HOSTS = new Set(["m.me", "www.messenger.com", "messenger.com"]);
+
+function parseMessengerInput(raw) {
+  const v = String(raw ?? "").trim();
+  if (!v) return { value: null };
+  if (v.length > 200) return { error: "Messenger link is too long (max 200 characters)." };
+
+  // Allow a bare username like "greendrive" or "@greendrive"
+  if (/^@?[A-Za-z0-9.]{3,}$/.test(v)) {
+    return { value: `https://messenger.com/t/${v.replace(/^@/, "")}` };
+  }
+
+  let url;
+  try {
+    url = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`);
+  } catch {
+    return { error: "Messenger link is not a valid URL." };
+  }
+
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return { error: "Messenger link must start with https://" };
+  }
+
+  const host = url.hostname.toLowerCase();
+  const isFacebookMessages =
+    (host === "facebook.com" || host === "www.facebook.com") && url.pathname.startsWith("/messages/");
+  if (!MESSENGER_HOSTS.has(host) && !isFacebookMessages) {
+    return { error: "Use a Messenger link, e.g. https://m.me/yourpage" };
+  }
+
+  url.protocol = "https:";
+  return { value: url.toString() };
+}
 // Shared by POST and PUT. Returns { value } or { error }.
 function parseDealerBody(body) {
   const input = body && typeof body === "object" && !Array.isArray(body) ? body : null;
@@ -137,8 +170,12 @@ function parseDealerBody(body) {
   if (telegram.error) return { error: telegram.error };
   dealer.telegram = telegram.value ?? null;
 
-  if (!dealer.phone && !dealer.telegram) {
-    return { error: "Add a phone number or Telegram link so buyers can contact you." };
+  const messenger = parseMessengerInput(input.messenger);
+  if (messenger.error) return { error: messenger.error };
+  dealer.messenger = messenger.value ?? null;
+
+  if (!dealer.phone && !dealer.telegram && !dealer.messenger) {
+    return { error: "Add a phone number, Telegram, or Messenger link so buyers can contact you." };
   }
 
   const social = parseSocialInput(input.social);
@@ -152,7 +189,6 @@ function parseDealerBody(body) {
 
   return { value: dealer };
 }
-
 const COLUMNS = `"id", "name", "description", "phone", "telegram", "social", "location", "map", "logo_url"`;
 router.get("/dealers/:id", requireAuth, requireAllowedUser, async (req, res) => {
   try {
@@ -189,10 +225,10 @@ router.post("/dealers", requireAuth, requireAllowedUser, handleLogoUpload, async
 
     const { rows } = await zingoPool.query(
       `INSERT INTO "ev_dealers"
-         ("posted_by", "name", "description", "phone", "telegram", "social", "location", "map", "logo_url")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ("posted_by", "name", "description", "phone", "telegram", "messenger", "social", "location", "map", "logo_url")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING ${COLUMNS}`,
-      [userId, d.name, d.description, d.phone, d.telegram, d.social, d.location, d.map, uploadedLogo]
+      [userId, d.name, d.description, d.phone, d.telegram,  d.messenger, d.social, d.location, d.map, uploadedLogo]
     );
 
     return res.status(201).json({ message: "Dealer profile created.", data: rows[0] });
@@ -238,10 +274,10 @@ router.put("/dealers/:id", requireAuth, requireAllowedUser, handleLogoUpload, as
     const { rows } = await zingoPool.query(
       `UPDATE "ev_dealers"
           SET "name" = $1, "description" = $2, "phone" = $3, "telegram" = $4,
-              "social" = $5, "location" = $6, "map" = $7, "logo_url" = $8, "updated_at" = now()
-        WHERE "id" = $9 AND "posted_by" = $10
+              "social" = $5, "location" = $6, "map" = $7, "logo_url" = $8, "messenger" = $9, "updated_at" = now()
+        WHERE "id" = $10 AND "posted_by" = $11
         RETURNING ${COLUMNS}`,
-      [d.name, d.description, d.phone, d.telegram, d.social, d.location, d.map, logoUrl, id, userId]
+      [d.name, d.description, d.phone, d.telegram, d.social, d.location, d.map, logoUrl, d.messenger, id, userId]
     );
     if (!rows[0]) {
       await deleteLogo(uploadedLogo);
