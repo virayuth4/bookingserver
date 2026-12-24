@@ -301,10 +301,12 @@ const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social
   }
 
   const orderBy = SORTS[req.query.sort] || SORTS.newest;
+  const countParams = [...params];
   params.push(limit, offset);
 
   try {
-  const { rows } = await zingoPool.query(
+  const [{ rows }, countResult] = await Promise.all([
+    zingoPool.query(
   `SELECT
       ev_listings.id, ev_listings.slug, ev_listings.title, ev_listings.status,
       ev_listings.condition, ev_listings.currency, ev_listings.year,
@@ -355,8 +357,15 @@ const DEALER_COLUMNS = `id, name, logo_url, description, phone, location, social
     WHERE ${where.join(' AND ')}
     ORDER BY (ev_listings.status = 'available') DESC, ${officialFirst} ${orderBy}
     LIMIT $${params.length - 1} OFFSET $${params.length}`,
-  params
-);
+     params
+  ),
+  zingoPool.query(
+    `SELECT COUNT(*)::int AS total FROM ev_listings WHERE ${where.join(' AND ')}`,
+    countParams
+  ),
+]);
+
+res.set('X-Total-Count', String(countResult.rows[0].total));
     res.json(dealer ? { dealer, listings: rows } : rows);
   } catch (err) {
     console.error('GET /listings failed', err);
